@@ -82,7 +82,7 @@ export async function generatePDF(exportData, filePath, imagesFolderPath) {
     
     const doc = new PDFDocument({ 
         size: layout.pdfkitPageSize,
-        margin: layout.pageMarginPt,
+        margins: { ...layout.pageMarginsPt },
         bufferPages: true,
         info: {
             Title: article.title || 'Article Export',
@@ -265,7 +265,7 @@ export async function generateMergedPDF(exportData, filePath, imagesFolderPath, 
     const textAlign = layout.textAlignCss === 'left' ? 'left' : 'justify';
     const lineGap = layout.pdfLineGap;
     
-    const doc = new PDFDocument({ size: layout.pdfkitPageSize, margin: layout.pageMarginPt, bufferPages: true });
+    const doc = new PDFDocument({ size: layout.pdfkitPageSize, margins: { ...layout.pageMarginsPt }, bufferPages: true });
     const writeStream = fsSync.createWriteStream(filePath);
     doc.pipe(writeStream);
     

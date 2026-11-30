@@ -10,6 +10,10 @@ export const EXPORT_FONT_SIZE_MAX_PT = 24;
 // TITLE_FONT_SIZE / SUBTITLE_FONT_SIZE in backend/service/utils/exportLayout.js.
 export const EXPORT_TITLE_FONT_SIZE = { min: 12, max: 48, default: 24 };
 export const EXPORT_SUBTITLE_FONT_SIZE = { min: 8, max: 24, default: 11 };
+// Section titles (Comment, Notes, Tags...). Keep in sync with SECTION_TITLE_FONT_SIZE in exportLayout.js.
+export const EXPORT_SECTION_TITLE_FONT_SIZE = { min: 8, max: 36, default: 18 };
+// Page-number footer in merged PDFs. Keep in sync with PAGE_NUMBER_FONT_SIZE in exportLayout.js.
+export const EXPORT_PAGE_NUMBER_FONT_SIZE = { min: 6, max: 16, default: 7 };
 
 const EDITOR_TAILWIND_TO_PT = {
     'text-xs': 9,
@@ -43,6 +47,12 @@ export const EXPORT_PAGE_MARGIN_OPTIONS = [
     { value: 'wide', labelKey: 'wide margin' },
     { value: 'custom', labelKey: 'custom margin' },
 ];
+
+// Preset margins in cm (all four sides). Keep in sync with PAGE_MARGIN_CM in exportLayout.js.
+export const EXPORT_PAGE_MARGIN_PRESET_CM = { narrow: 1, normal: 1.5, wide: 2.5 };
+
+// Order of the custom margin inputs; translation keys 'margin top' etc.
+export const EXPORT_PAGE_MARGIN_SIDES = ['top', 'bottom', 'left', 'right'];
 
 // Keep in sync with CUSTOM_PAGE_MARGIN_* in backend/service/utils/exportLayout.js.
 export const EXPORT_CUSTOM_MARGIN_MIN_CM = 0.5;

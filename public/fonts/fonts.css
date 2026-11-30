@@ -3042,3 +3042,31 @@
   src: url('./cardo/cardo-latin-ext-700-normal.woff2') format('woff2');
 
 }
+
+@font-face {
+
+  font-family: 'Frugal';
+
+  font-style: normal;
+
+  font-weight: 400;
+
+  font-display: swap;
+
+  src: url('./frugal/Frugal%20NormalTr.ttf') format('truetype');
+
+}
+
+@font-face {
+
+  font-family: 'Frugal';
+
+  font-style: normal;
+
+  font-weight: 700;
+
+  font-display: swap;
+
+  src: url('./frugal/Frugal%20BoldTr.ttf') format('truetype');
+
+}

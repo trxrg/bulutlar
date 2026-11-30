@@ -9,6 +9,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 let manifestCache = null;
 
+const FONT_FORMATS = { '.woff2': 'woff2', '.woff': 'woff', '.otf': 'opentype', '.ttf': 'truetype' };
+
+function fontFormatForFile(filename) {
+    return FONT_FORMATS[path.extname(filename).toLowerCase()] || 'woff2';
+}
+
 export function getBundledFontsDir() {
     try {
         const appPath = app.getAppPath();
@@ -38,7 +44,7 @@ function loadManifest() {
     return manifestCache;
 }
 
-/** Inline @font-face rules for PDF/HTML export using local woff2 files (no network). */
+/** Inline @font-face rules for PDF/HTML export using local font files (no network). */
 export function buildBundledFontFaceCss(fontFamily) {
     const familyName = extractPrimaryFontName(fontFamily);
     if (!familyName) return '';
@@ -57,15 +63,14 @@ export function buildBundledFontFaceCss(fontFamily) {
     return sortedFiles.map((file) => {
         const filePath = path.join(fontsDir, entry.package, file.filename);
         const url = pathToFileURL(filePath).href;
-        const subset = file.subset || (file.filename.includes('-latin-ext-') ? 'latin-ext' : 'latin');
-        const unicodeRange = FONT_SUBSET_UNICODE_RANGES[subset];
+        const unicodeRange = FONT_SUBSET_UNICODE_RANGES[file.subset];
         const unicodeLine = unicodeRange ? `\n  unicode-range: ${unicodeRange};` : '';
         return `@font-face {
   font-family: '${familyName}';
   font-style: ${file.style};
   font-weight: ${file.weight};
   font-display: swap;${unicodeLine}
-  src: url('${url}') format('woff2');
+  src: url('${url}') format('${fontFormatForFile(file.filename)}');
 }`;
     }).join('\n');
 }

@@ -18,6 +18,12 @@ const MAX_FONT_SIZE_PT = 24;
 // EXPORT_TITLE_FONT_SIZE_* / EXPORT_SUBTITLE_FONT_SIZE_* in src/utils/exportFontOptions.js.
 const TITLE_FONT_SIZE = { min: 12, max: 48, default: 24 };
 const SUBTITLE_FONT_SIZE = { min: 8, max: 24, default: 11 };
+// Section titles (Comment, Notes, Tags, Related Articles, Collections). Keep in sync
+// with EXPORT_SECTION_TITLE_FONT_SIZE in src/utils/exportFontOptions.js.
+const SECTION_TITLE_FONT_SIZE = { min: 8, max: 36, default: 18 };
+// Page-number footer in merged PDFs. Keep in sync with EXPORT_PAGE_NUMBER_FONT_SIZE
+// in src/utils/exportFontOptions.js.
+const PAGE_NUMBER_FONT_SIZE = { min: 6, max: 16, default: 7 };
 // The merged document's own title is drawn a step larger than article titles.
 const DOCUMENT_TITLE_SCALE = 1.25;
 
@@ -45,23 +51,39 @@ const MM_PER_INCH = 25.4;
 // css: @page size keyword; electron: printToPDF pageSize (name, or inches);
 // pdfkit: PDFDocument size; widthIn: portrait page width in inches.
 const PAGE_SIZES = {
-    A3: { css: 'A3', electron: 'A3', pdfkit: 'A3', widthIn: 297 / MM_PER_INCH },
-    A4: { css: 'A4', electron: 'A4', pdfkit: 'A4', widthIn: 210 / MM_PER_INCH },
-    A5: { css: 'A5', electron: 'A5', pdfkit: 'A5', widthIn: 148 / MM_PER_INCH },
-    B5: { css: 'B5', electron: { width: 176 / MM_PER_INCH, height: 250 / MM_PER_INCH }, pdfkit: 'B5', widthIn: 176 / MM_PER_INCH },
-    Letter: { css: 'letter', electron: 'Letter', pdfkit: 'LETTER', widthIn: 8.5 },
-    Legal: { css: 'legal', electron: 'Legal', pdfkit: 'LEGAL', widthIn: 8.5 },
+    A3: { css: 'A3', electron: 'A3', pdfkit: 'A3', widthIn: 297 / MM_PER_INCH, heightIn: 420 / MM_PER_INCH },
+    A4: { css: 'A4', electron: 'A4', pdfkit: 'A4', widthIn: 210 / MM_PER_INCH, heightIn: 297 / MM_PER_INCH },
+    A5: { css: 'A5', electron: 'A5', pdfkit: 'A5', widthIn: 148 / MM_PER_INCH, heightIn: 210 / MM_PER_INCH },
+    B5: { css: 'B5', electron: { width: 176 / MM_PER_INCH, height: 250 / MM_PER_INCH }, pdfkit: 'B5', widthIn: 176 / MM_PER_INCH, heightIn: 250 / MM_PER_INCH },
+    Letter: { css: 'letter', electron: 'Letter', pdfkit: 'LETTER', widthIn: 8.5, heightIn: 11 },
+    Legal: { css: 'legal', electron: 'Legal', pdfkit: 'LEGAL', widthIn: 8.5, heightIn: 14 },
 };
 const DEFAULT_PAGE_SIZE = 'A4';
 
-const resolvePageMarginCm = (options) => {
-    if (options.pageMargin === 'custom') {
-        const value = parseFloat(options.pageMarginCustomCm);
-        const cm = Number.isFinite(value) ? value : DEFAULT_CUSTOM_PAGE_MARGIN_CM;
-        return Math.min(CUSTOM_PAGE_MARGIN_MAX_CM, Math.max(CUSTOM_PAGE_MARGIN_MIN_CM, cm));
-    }
-    return parseFloat(PAGE_MARGIN_CM[options.pageMargin] || PAGE_MARGIN_CM.normal);
+export const PAGE_MARGIN_SIDES = ['top', 'right', 'bottom', 'left'];
+
+const clampCustomMarginCm = (value, fallback) => {
+    const cm = parseFloat(value);
+    const resolved = Number.isFinite(cm) ? cm : fallback;
+    return Math.min(CUSTOM_PAGE_MARGIN_MAX_CM, Math.max(CUSTOM_PAGE_MARGIN_MIN_CM, resolved));
 };
+
+/**
+ * Page margins in cm for each side. Presets apply the same margin to all sides;
+ * 'custom' takes options.pageMarginCustom = { top, right, bottom, left } (cm),
+ * falling back to the older single options.pageMarginCustomCm for missing sides.
+ */
+const resolvePageMarginsCm = (options) => {
+    if (options.pageMargin === 'custom') {
+        const single = clampCustomMarginCm(options.pageMarginCustomCm, DEFAULT_CUSTOM_PAGE_MARGIN_CM);
+        const custom = options.pageMarginCustom || {};
+        return Object.fromEntries(PAGE_MARGIN_SIDES.map((side) => [side, clampCustomMarginCm(custom[side], single)]));
+    }
+    const cm = parseFloat(PAGE_MARGIN_CM[options.pageMargin] || PAGE_MARGIN_CM.normal);
+    return { top: cm, right: cm, bottom: cm, left: cm };
+};
+
+const mapSides = (margins, fn) => Object.fromEntries(PAGE_MARGIN_SIDES.map((side) => [side, fn(margins[side])]));
 
 // Matches editor line-height presets (Tailwind leading-* ratios).
 const LINE_SPACING_PRESETS = {
@@ -133,14 +155,16 @@ const resolveLineSpacing = (lineSpacing) => {
 
 export function resolveExportLayout(options = {}) {
     const fontSizePt = normalizeFontSizePt(options.fontSize);
-    const pageMarginCm = resolvePageMarginCm(options);
+    const pageMarginsCm = resolvePageMarginsCm(options);
     const pageSizeKey = PAGE_SIZES[options.pageSize] ? options.pageSize : DEFAULT_PAGE_SIZE;
     const pageSize = PAGE_SIZES[pageSizeKey];
     const docxBodySize = fontSizePt * 2; // Word half-points
     const titleFontSizePt = clampPt(options.titleFontSize, TITLE_FONT_SIZE);
     const subtitleFontSizePt = clampPt(options.subtitleFontSize, SUBTITLE_FONT_SIZE);
+    const pageNumberFontSizePt = clampPt(options.pageNumberFontSize, PAGE_NUMBER_FONT_SIZE);
+    const sectionTitleFontSizePt = clampPt(options.sectionTitleFontSize, SECTION_TITLE_FONT_SIZE);
     const documentTitleFontSizePt = Math.round(titleFontSizePt * DOCUMENT_TITLE_SCALE);
-    const pageMarginIn = pageMarginCm / CM_PER_INCH;
+    const pageMarginsIn = mapSides(pageMarginsCm, (cm) => cm / CM_PER_INCH);
     const alignment = resolveTextAlignment(options.textAlignment);
     const spacing = resolveLineSpacing(options.lineSpacing);
 
@@ -150,19 +174,25 @@ export function resolveExportLayout(options = {}) {
         docxBodySize,
         titleFontSizePt,
         subtitleFontSizePt,
+        pageNumberFontSizePt,
+        sectionTitleFontSizePt,
         documentTitleFontSizePt,
         docxTitleSize: titleFontSizePt * 2,
         docxSubtitleSize: subtitleFontSizePt * 2,
         docxDocumentTitleSize: documentTitleFontSizePt * 2,
-        docxHeadingSize: Math.round(docxBodySize * 1.1),
+        docxHeadingSize: sectionTitleFontSizePt * 2,
         fontFamilyCss: resolveFontFamilyCss(options.fontFamily),
         docxFont: extractDocxFont(options.fontFamily),
-        pageMarginCm: `${pageMarginCm}cm`,
-        pageMarginTwips: Math.round(pageMarginCm * TWIPS_PER_CM),
-        pageMarginPt: pageMarginCm * PT_PER_CM,
-        pageMarginIn,
+        // Per side ({ top, right, bottom, left }) in each unit the exporters need.
+        pageMarginsCm,
+        pageMarginsIn,
+        pageMarginsPt: mapSides(pageMarginsCm, (cm) => cm * PT_PER_CM),
+        pageMarginsTwips: mapSides(pageMarginsCm, (cm) => Math.round(cm * TWIPS_PER_CM)),
+        // CSS @page margin shorthand (top right bottom left).
+        pageMarginCss: PAGE_MARGIN_SIDES.map((side) => `${pageMarginsCm[side]}cm`).join(' '),
         // Width available to content (images are sized to this).
-        printableWidthIn: Math.max(1, pageSize.widthIn - 2 * pageMarginIn),
+        printableWidthIn: Math.max(1, pageSize.widthIn - pageMarginsIn.left - pageMarginsIn.right),
+        printableHeightIn: Math.max(1, pageSize.heightIn - pageMarginsIn.top - pageMarginsIn.bottom),
         pageSizeCss: pageSize.css,
         electronPageSize: pageSize.electron,
         pdfkitPageSize: pageSize.pdfkit,

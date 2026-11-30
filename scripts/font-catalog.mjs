@@ -1,5 +1,7 @@
 // Shared font catalog for editor, export UI, and bundled font copy script.
 // `package` is the @fontsource npm package slug; omit for OS/system fonts.
+// `local` is a folder under public/fonts/ holding font files committed to the repo
+// (fonts not available on fontsource); list them in `files`.
 
 export const FONT_CATALOG = [
     { label: 'System UI', value: 'system-ui', system: true },
@@ -34,6 +36,10 @@ export const FONT_CATALOG = [
     { label: 'Old Standard', value: '"Old Standard TT", serif', package: 'old-standard-tt', family: 'Old Standard TT' },
     { label: 'Spectral', value: '"Spectral", serif', package: 'spectral', family: 'Spectral' },
     { label: 'Cardo', value: '"Cardo", serif', package: 'cardo', family: 'Cardo' },
+    { label: 'Frugal', value: '"Frugal", serif', local: 'frugal', family: 'Frugal', files: [
+        { filename: 'Frugal NormalTr.ttf', style: 'normal', weight: 400 },
+        { filename: 'Frugal BoldTr.ttf', style: 'normal', weight: 700 },
+    ] },
 ];
 
 export const BUNDLED_FONT_VARIANTS = [

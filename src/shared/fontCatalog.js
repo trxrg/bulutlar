@@ -33,6 +33,7 @@ export const FONT_OPTIONS = [
     { label: 'Old Standard', value: '"Old Standard TT", serif', package: 'old-standard-tt', family: 'Old Standard TT' },
     { label: 'Spectral', value: '"Spectral", serif', package: 'spectral', family: 'Spectral' },
     { label: 'Cardo', value: '"Cardo", serif', package: 'cardo', family: 'Cardo' },
+    { label: 'Frugal', value: '"Frugal", serif', local: 'frugal', family: 'Frugal' },
 ];
 
 export const FONT_FAMILY_SELECT_OPTIONS = FONT_OPTIONS.map(({ label, value }) => ({ label, value }));

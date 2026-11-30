@@ -30,12 +30,7 @@ const buildDocStyles = (layout) => ({
 
 const buildSectionProperties = (layout) => ({
     page: {
-        margin: {
-            top: layout.pageMarginTwips,
-            right: layout.pageMarginTwips,
-            bottom: layout.pageMarginTwips,
-            left: layout.pageMarginTwips,
-        },
+        margin: { ...layout.pageMarginsTwips },
     },
 });
 

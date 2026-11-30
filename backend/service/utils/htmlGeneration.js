@@ -2,7 +2,6 @@ import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import {
-    buildArticleInfoParts,
     resolveMergedDocumentTitle,
     formatGenerationDate,
     shouldShowMergedDocumentHeader,
@@ -32,22 +31,22 @@ export async function generateHTMLDocument(exportData, filePath, imagesFolderPat
     ${buildBundledFontStyles(bundledFontFaceCss)}
     <style>
         ${getEmbeddedCSS(layout)}
+        ${getSeparatorOverrideCSS(options)}
     </style>
 </head>
 <body>
     <div class="container">
         <header class="article-header">
+            ${buildArticleOwnerHTML(owner)}
             <h1 class="article-title">${escapeHtml(article.title || 'Untitled Article')}</h1>
-            ${buildArticleInfoHTML(article, category, owner, translations)}
+            ${buildArticleInfoHTML(article, options)}
         </header>
         
         <main class="article-content">
             ${await buildContentSectionsHTML(article, options, imagesFolderPath, translations)}
         </main>
         
-        <footer class="article-footer">
-            ${await buildFooterSectionsHTML(annotations, tags, relatedArticles, collections, options, translations)}
-        </footer>
+        ${buildArticleFooterHTML(await buildFooterSectionsHTML(annotations, tags, relatedArticles, collections, options, translations))}
     </div>
 </body>
 </html>`;
@@ -96,7 +95,7 @@ export function fillTableOfContentsPageNumbers(html, pageNumbers = []) {
     });
 }
 
-function buildTableOfContentsHTML(articles, translations) {
+function buildTableOfContentsHTML(articles, translations, position = 'end') {
     const title = translations?.contents || 'Contents';
     const entries = articles.map((article, i) => `
                 <li class="toc-entry">
@@ -108,7 +107,7 @@ function buildTableOfContentsHTML(articles, translations) {
                 </li>`).join('');
 
     return `
-        <section class="toc-page">
+        <section class="toc-page toc-${position}">
             <h2 class="toc-title">${escapeHtml(title)}</h2>
             <ol class="toc-list">${entries}
             </ol>
@@ -120,6 +119,11 @@ function getTableOfContentsCSS(layout) {
         .toc-page {
             break-before: page;
             page-break-before: always;
+        }
+        /* Contents before the articles: the first article starts on a new page. */
+        .toc-start {
+            break-after: page;
+            page-break-after: always;
         }
         .toc-title {
             font-size: ${layout.titleFontSizePt}pt;
@@ -156,6 +160,10 @@ function getTableOfContentsCSS(layout) {
         .toc-page-number {
             flex: 0 0 auto;
             font-variant-numeric: tabular-nums;
+            /* Fixed width, so filling in the numbers on the second pass cannot
+               re-wrap contents lines and shift the pages after them. */
+            min-width: 4ch;
+            text-align: right;
         }
     `;
 }
@@ -169,7 +177,8 @@ export async function generateMergedHTMLDocument(exportData, filePath, imagesFol
 /**
  * Build the merged HTML document. With includeTableOfContents, article titles get
  * anchor ids and a contents section (with empty page-number slots, see
- * fillTableOfContentsPageNumbers) is appended after the last article.
+ * fillTableOfContentsPageNumbers) is added after the last article, or before the
+ * first one when options.tableOfContentsPosition is 'start'.
  */
 export async function buildMergedHTMLString(exportData, imagesFolderPath, articleService, { includeTableOfContents = false } = {}) {
     const { articles, options, documentTitle, translations, locale } = exportData;
@@ -177,6 +186,7 @@ export async function buildMergedHTMLString(exportData, imagesFolderPath, articl
     const bundledFontFaceCss = buildBundledFontFaceCss(options.fontFamily);
     const pageTitle = resolveMergedDocumentTitle(documentTitle, options) || 'Merged Articles';
     const documentHeaderHtml = buildMergedDocumentHeaderHTML(options, documentTitle, translations, locale);
+    const contentsAtStart = includeTableOfContents && options.tableOfContentsPosition === 'start';
     
     let htmlContent = `
 <!DOCTYPE html>
@@ -188,20 +198,34 @@ export async function buildMergedHTMLString(exportData, imagesFolderPath, articl
     ${buildBundledFontStyles(bundledFontFaceCss)}
     <style>
         ${getEmbeddedCSS(layout)}
+        /*
+         * Page breaks drop margins, but not padding, borders or anything inside an
+         * element. So that an article after a page break starts right at the top
+         * of the page, articles have no margin/padding/border of their own and the
+         * gap between them is the divider's margins. The divider stays with the end
+         * of the previous article (break-before: avoid; the PDF export also trims
+         * the bottom margins at the end of each article so nothing sits between the
+         * last line and the divider), and its bottom margin is dropped when the
+         * next article starts a new page.
+         */
         .article-separator {
-            margin: 3rem 0;
-            border-bottom: 2px solid #e5e5e5;
-            padding-bottom: 2rem;
+            margin: 0;
         }
-        .article-separator:last-child {
-            border-bottom: none;
+        .article-divider {
+            height: 0;
+            margin: 1.25rem 0;
+            border-top: 2px solid #e5e5e5;
+            break-before: avoid;
+            page-break-before: avoid;
         }
         ${includeTableOfContents ? getTableOfContentsCSS(layout) : ''}
+        ${getSeparatorOverrideCSS(options)}
     </style>
 </head>
 <body>
     <div class="container">
         ${documentHeaderHtml}
+        ${contentsAtStart ? buildTableOfContentsHTML(articles, translations, 'start') : ''}
         
         <main class="document-content">`;
 
@@ -223,23 +247,23 @@ export async function buildMergedHTMLString(exportData, imagesFolderPath, articl
         htmlContent += `
             <article class="article-separator">
                 <header class="article-header">
+                    ${buildArticleOwnerHTML(owner)}
                     <h2 class="article-title"${includeTableOfContents ? ` id="${TOC_ARTICLE_ANCHOR_PREFIX}${i}"` : ''}>${escapeHtml(article.title || 'Untitled Article')}</h2>
-                    ${buildArticleInfoHTML(article, category, owner, translations)}
+                    ${buildArticleInfoHTML(article, options)}
                 </header>
                 
                 <div class="article-content">
                     ${await buildContentSectionsHTML(article, options, imagesFolderPath, translations)}
                 </div>
                 
-                <footer class="article-footer">
-                    ${await buildFooterSectionsHTML(annotations, tags, relatedArticles, collections, options, translations)}
-                </footer>
-            </article>`;
+                ${buildArticleFooterHTML(await buildFooterSectionsHTML(annotations, tags, relatedArticles, collections, options, translations))}
+            </article>${i < articles.length - 1 ? `
+            <div class="article-divider"></div>` : ''}`;
     }
 
     htmlContent += `
         </main>
-        ${includeTableOfContents ? buildTableOfContentsHTML(articles, translations) : ''}
+        ${includeTableOfContents && !contentsAtStart ? buildTableOfContentsHTML(articles, translations, 'end') : ''}
     </div>
 </body>
 </html>`;
@@ -247,25 +271,50 @@ export async function buildMergedHTMLString(exportData, imagesFolderPath, articl
     return htmlContent;
 }
 
-// Build article info HTML section
-function buildArticleInfoHTML(article, category, owner, translations) {
-    const articleInfoParts = buildArticleInfoParts(article, category, owner, translations);
-    if (articleInfoParts.length === 0) return '';
-    
-    return `<div class="article-info">${escapeHtml(articleInfoParts.join(' | '))}</div>`;
+// Owner line shown above the article title
+function buildArticleOwnerHTML(owner) {
+    if (!owner?.name) return '';
+    return `<div class="article-owner">» ${escapeHtml(owner.name)}</div>`;
 }
 
-// Build main content sections HTML
+function formatDateWithNumber(date, number) {
+    if (!date) return null;
+    const dateStr = escapeHtml(new Date(date).toLocaleDateString('tr'));
+    return number != null && number !== '' ? `${dateStr} (${escapeHtml(String(number))})` : dateStr;
+}
+
+// Rich-text explanation flattened to a single inline line. Tags are removed but
+// entities are kept, so the result is still safe, already-escaped HTML text.
+function explanationToInlineHtml(html) {
+    return String(html)
+        .replace(/<(br|\/p|\/div|\/li|\/h[1-6])\s*\/?>/gi, ' ')
+        .replace(/<[^>]*>/g, '')
+        .replace(/&nbsp;/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+// Info line: "Date1 (number1) - Date2 (number2) - Explanation".
+// Dates are omitted when the article's date is marked as uncertain.
+function buildArticleInfoHTML(article, options) {
+    const parts = [];
+    if (!article.isDateUncertain) {
+        const date1 = formatDateWithNumber(article.date, article.number);
+        const date2 = formatDateWithNumber(article.date2, article.number2);
+        if (date1) parts.push(date1);
+        if (date2) parts.push(date2);
+    }
+    if (options?.explanation && article.explanation && !isHtmlStringEmpty(article.explanation)) {
+        const explanation = explanationToInlineHtml(article.explanation);
+        if (explanation) parts.push(`<strong class="article-explanation">${explanation}</strong>`);
+    }
+    if (parts.length === 0) return '';
+    return `<div class="article-info">${parts.join(' - ')}</div>`;
+}
+
+// Build main content sections HTML (the explanation is shown in the header info line)
 async function buildContentSectionsHTML(article, options, imagesFolderPath, translations) {
     let contentHTML = '';
-    
-    // Explanation section
-    if (options.explanation && article.explanation && !isHtmlStringEmpty(article.explanation)) {
-        contentHTML += `
-            <section class="explanation-section">
-                <div class="content-html">${article.explanation}</div>
-            </section>`;
-    }
     
     // Main text section
     if (options.mainText && article.text && !isHtmlStringEmpty(article.text)) {
@@ -310,6 +359,13 @@ async function buildContentSectionsHTML(article, options, imagesFolderPath, tran
     
     
     return contentHTML;
+}
+
+// Footer (notes, tags, related articles, collections) - omitted when empty, so no
+// empty box ends up at the top of a page after a page break.
+function buildArticleFooterHTML(sectionsHtml) {
+    if (!sectionsHtml || !sectionsHtml.trim()) return '';
+    return `<footer class="article-footer">${sectionsHtml}</footer>`;
 }
 
 // Build footer sections HTML
@@ -380,10 +436,13 @@ function buildBundledFontStyles(bundledFontFaceCss = '') {
 function getEmbeddedCSS(layout = {}) {
     const fontFamily = layout.fontFamilyCss || "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
     const bodyFontSize = layout.fontSizeCss || '11pt';
-    const pageMargin = layout.pageMarginCm || '1.5cm';
+    const pageMargin = layout.pageMarginCss || '1.5cm';
     const pageSize = layout.pageSizeCss || 'A4';
     const titleFontSize = `${layout.titleFontSizePt || 24}pt`;
     const subtitleFontSize = `${layout.subtitleFontSizePt || 11}pt`;
+    const sectionTitleFontSize = `${layout.sectionTitleFontSizePt || 18}pt`;
+    // Leave room for the article header, so header + a first image always fit on one page.
+    const maxImageHeight = `${((layout.printableHeightIn || 10.4) * 0.8).toFixed(2)}in`;
     const documentTitleFontSize = `${layout.documentTitleFontSizePt || 30}pt`;
     const textAlign = layout.textAlignCss || 'justify';
     const lineHeight = layout.lineHeightCss || 1.625;
@@ -419,16 +478,41 @@ function getEmbeddedCSS(layout = {}) {
         }
         
         /* Header styles */
+        /* Header + first content block, kept on one page in PDF export (see htmlToPdfGeneration.js) */
+        .keep-with-header {
+            break-inside: avoid;
+            page-break-inside: avoid;
+        }
+
         .document-header, .article-header {
+            border-bottom: 2px solid #e5e5e5;
+        }
+
+        .document-header {
             margin-bottom: 2rem;
             padding-bottom: 1rem;
-            border-bottom: 2px solid #e5e5e5;
+        }
+
+        /* Same gap as between paragraphs (.content-html p) - no extra space before the content. */
+        .article-header {
+            margin-bottom: 0.5rem;
+            padding-bottom: 0.5rem;
         }
         
         .document-title, .article-title {
             font-weight: bold;
             margin-bottom: 0.5rem;
             color: #2c3e50;
+        }
+
+        .article-title {
+            color: #c0392b;
+        }
+
+        .article-owner {
+            font-size: ${subtitleFontSize};
+            font-weight: bold;
+            margin-bottom: 0.25rem;
         }
 
         .generation-date {
@@ -463,6 +547,11 @@ function getEmbeddedCSS(layout = {}) {
         .article-info {
             font-size: ${subtitleFontSize};
             color: #666;
+        }
+
+        .article-info .article-explanation {
+            font-weight: bold;
+            color: #333;
         }
         
         /* Content styles */
@@ -515,13 +604,14 @@ function getEmbeddedCSS(layout = {}) {
         }
         
         /* Section titles */
+        /* Same gap to the content as between paragraphs - no extra space. */
         .section-title {
-            font-size: 1.5rem;
+            font-size: ${sectionTitleFontSize};
             font-weight: bold;
-            margin-bottom: 1rem;
+            margin-bottom: 0.5rem;
             color: #2c3e50;
             border-bottom: 1px solid #ddd;
-            padding-bottom: 0.5rem;
+            padding-bottom: 0.25rem;
         }
         
         /* Media sections */
@@ -552,9 +642,9 @@ function getEmbeddedCSS(layout = {}) {
         }
         
         /* Footer sections */
+        /* Margin only: padding is not dropped at a page break. */
         .article-footer {
             margin-top: 3rem;
-            padding-top: 2rem;
         }
         
         .notes-section, .tags-section, .related-articles-section, .collections-section {
@@ -592,14 +682,21 @@ function getEmbeddedCSS(layout = {}) {
                 color-adjust: exact !important;
             }
             
+            /* No padding: the page margins are the margins. Padding is also not
+               dropped at page breaks - at the end of the document it could spill
+               onto an extra, empty page. */
             .container {
                 max-width: none;
                 margin: 0;
-                padding: 1rem;
+                padding: 0;
             }
             
-            .document-title, .article-title {
+            .document-title {
                 color: #2c3e50 !important;
+            }
+
+            .article-title {
+                color: #c0392b !important;
             }
 
             .document-header, .article-header {
@@ -629,11 +726,16 @@ function getEmbeddedCSS(layout = {}) {
                 margin-top: 1.5rem;
             }
             
+            /* Block-level, so the image box is exactly the image (no line-box gap below it);
+               needed to measure and shrink images that nearly fit on a page. */
             .embedded-image {
+                display: block;
                 width: 100%;
+                max-height: ${maxImageHeight};
+                object-fit: contain;
                 box-shadow: none;
                 page-break-inside: avoid;
-                margin: 1rem 0;
+                margin: 1rem auto;
             }
             
             .article-separator {
@@ -687,6 +789,39 @@ function getEmbeddedCSS(layout = {}) {
             }
         }
     `;
+}
+
+// Each horizontal separator line can be turned off in export options (all on by default).
+export const SEPARATOR_OPTIONS = {
+    separatorDocumentTitle: '.document-header',
+    separatorArticleHeader: '.article-header',
+    separatorBetweenArticles: '.article-divider',
+    separatorSectionTitles: '.section-title',
+    separatorContentsTitle: '.toc-title',
+};
+
+function getSeparatorOverrideCSS(options) {
+    const selectors = Object.entries(SEPARATOR_OPTIONS)
+        .filter(([key]) => options?.[key] === false)
+        .map(([, selector]) => selector);
+    if (selectors.length === 0) return '';
+    // Without its line the article header needs no padding either: the gap to the
+    // content is then just the regular paragraph spacing.
+    const unpadded = [
+        options?.separatorArticleHeader === false && '.article-header',
+        options?.separatorSectionTitles === false && '.section-title',
+    ].filter(Boolean);
+    const headerPadding = unpadded.length
+        ? `
+        ${unpadded.join(', ')} {
+            padding-bottom: 0 !important;
+        }`
+        : '';
+    return `${selectors.join(', ')} {
+            border-top: none !important;
+            border-bottom: none !important;
+            outline: none !important;
+        }${headerPadding}`;
 }
 
 // Utility functions

@@ -21,16 +21,41 @@ function ensureDir(dir) {
     fs.mkdirSync(dir, { recursive: true });
 }
 
+const FONT_FORMATS = { '.woff2': 'woff2', '.woff': 'woff', '.otf': 'opentype', '.ttf': 'truetype' };
+
+function fontFormatForFile(filename) {
+    return FONT_FORMATS[path.extname(filename).toLowerCase()] || 'woff2';
+}
+
 function buildFontFaceRule({ family, style, weight, packageName, filename, subset }) {
     const unicodeRange = FONT_SUBSET_UNICODE_RANGES[subset];
     const unicodeLine = unicodeRange ? `\n  unicode-range: ${unicodeRange};` : '';
+    const url = `./${encodeURIComponent(packageName)}/${encodeURIComponent(filename)}`;
     return `@font-face {
   font-family: '${family}';
   font-style: ${style};
   font-weight: ${weight};
   font-display: swap;${unicodeLine}
-  src: url('./${packageName}/${filename}') format('woff2');
+  src: url('${url}') format('${fontFormatForFile(filename)}');
 }`;
+}
+
+// Fonts committed under public/fonts/<local>/ (not available on fontsource).
+function addLocalFont(entry, manifest, cssRules) {
+    const dir = path.join(outDir, entry.local);
+    const files = (entry.files || []).filter((file) => {
+        const exists = fs.existsSync(path.join(dir, file.filename));
+        if (!exists) console.warn(`[copy-bundled-fonts] missing local font file: ${entry.local}/${file.filename}`);
+        return exists;
+    });
+    if (files.length === 0) return;
+    manifest[entry.family] = {
+        package: entry.local,
+        files: files.map(({ filename, style, weight }) => ({ filename, style, weight })),
+    };
+    for (const file of files) {
+        cssRules.push(buildFontFaceRule({ family: entry.family, packageName: entry.local, ...file }));
+    }
 }
 
 function copyFontFiles() {
@@ -40,6 +65,10 @@ function copyFontFiles() {
     const warnings = [];
 
     for (const entry of FONT_CATALOG) {
+        if (entry.local) {
+            addLocalFont(entry, manifest, cssRules);
+            continue;
+        }
         if (!entry.package) continue;
 
         const pkgDir = path.join(nodeModules, '@fontsource', entry.package, 'files');

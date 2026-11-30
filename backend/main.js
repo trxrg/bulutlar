@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { app, BrowserWindow, protocol, session, ipcMain } from 'electron';
+import { app, BrowserWindow, protocol, session, ipcMain, shell } from 'electron';
 import { readFile } from 'fs/promises';
 import fs from 'fs';
 import isDev from 'electron-is-dev';
@@ -15,6 +15,7 @@ const { autoUpdater } = pkg;
 import log from 'electron-log';
 import { compareVersions } from './lib/changelog.js';
 import releaseNotesService from './service/ReleaseNotesService.js';
+import { guardLinkNavigation } from './lib/linkNavigation.js';
 
 import { fileURLToPath } from 'url';
 
@@ -125,6 +126,10 @@ const createWindow = () => {
   })
 
   mainWindow.setMenuBarVisibility(false);
+
+  // Links clicked in the app (e.g. pasted web links in articles) must not open a
+  // new window of the app or replace its page: web links go to the default browser.
+  guardLinkNavigation(mainWindow.webContents, (url) => shell.openExternal(url));
 
   // Show window only when ready to prevent white flash
   mainWindow.once('ready-to-show', () => {

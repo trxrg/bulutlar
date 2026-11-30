@@ -203,3 +203,8 @@ export const urlApi = {
     fetchTweet: async (tweetUrl) => window.api.url.fetchTweet(tweetUrl),
     validateUrl: async (url) => window.api.url.validateUrl(url),
 };
+
+export const maintenanceApi = {
+    findArticlesWithHrefLinks: async () => window.api.maintenance.findArticlesWithHrefLinks(),
+    removeHrefLinks: async (articleIds) => window.api.maintenance.removeHrefLinks(articleIds),
+};

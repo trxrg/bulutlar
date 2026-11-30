@@ -1356,5 +1356,20 @@
         "weight": 700
       }
     ]
+  },
+  "Frugal": {
+    "package": "frugal",
+    "files": [
+      {
+        "filename": "Frugal NormalTr.ttf",
+        "style": "normal",
+        "weight": 400
+      },
+      {
+        "filename": "Frugal BoldTr.ttf",
+        "style": "normal",
+        "weight": 700
+      }
+    ]
   }
 }

@@ -199,6 +199,8 @@ contextBridge.exposeInMainWorld('api', {
   },
   maintenance: {
     reapOrphanMedia: ()                                         => ipcRenderer.invoke('maintenance/reapOrphanMedia'),
+    findArticlesWithHrefLinks: ()                               => ipcRenderer.invoke('maintenance/findArticlesWithHrefLinks'),
+    removeHrefLinks: (articleIds)                               => ipcRenderer.invoke('maintenance/removeHrefLinks', articleIds),
   },
   getOwnerWithName:          (ownerName)   => ipcRenderer.invoke('getOwnerWithName', ownerName),
   getOwnerWithNameLike:      (nameLike)    => ipcRenderer.invoke('getOwnerWithNameLike', nameLike),

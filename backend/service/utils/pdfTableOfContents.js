@@ -77,20 +77,44 @@ export async function readArticlePageNumbers(pdfBuffer, articleCount) {
     return readArticleStartPages(pdfDoc, articleCount).map((index) => (index == null ? null : index + 1));
 }
 
+/** Remove the contents lines' links to their articles (Link annotations with an article Dest). */
+function removeArticleLinks(pdfDoc, articleCount) {
+    for (const page of pdfDoc.getPages()) {
+        const annots = page.node.Annots();
+        if (!annots) continue;
+        for (let i = annots.size() - 1; i >= 0; i--) {
+            const annot = annots.lookup(i);
+            if (!(annot instanceof PDFDict)) continue;
+            if (annot.get(PDFName.of('Subtype')) !== PDFName.of('Link')) continue;
+            const articleIndex = parseArticleIndex(destName(annot.get(PDFName.of('Dest'))));
+            if (articleIndex != null && articleIndex < articleCount) annots.remove(i);
+        }
+    }
+}
+
 /**
- * Add a link over the footer of every article page pointing to that article's
- * line in the contents section. Pages before the first article and the contents
- * pages themselves link to the top of the contents.
+ * Final link setup of a merged PDF with contents:
+ *  - contentsToArticles: keep the links from each contents line to its article
+ *    (Chromium creates them; they are removed when false).
+ *  - pagesToContents: add a link over the footer of every article page pointing
+ *    to that article's line in the contents. Pages outside any article (title
+ *    page, contents pages) link to the top of the contents.
+ * Works with the contents placed either before or after the articles.
  */
-export async function addContentsLinks(pdfBuffer, articleCount, { footerHeightPt }) {
+export async function addContentsLinks(pdfBuffer, articleCount, { footerHeightPt, contentsToArticles = true, pagesToContents = true }) {
+    if (contentsToArticles && !pagesToContents) return pdfBuffer;
     const pdfDoc = await PDFDocument.load(pdfBuffer, { updateMetadata: false });
     const pages = pdfDoc.getPages();
     const startPages = readArticleStartPages(pdfDoc, articleCount);
     const entries = readContentsEntries(pdfDoc, articleCount);
 
+    if (!contentsToArticles) removeArticleLinks(pdfDoc, articleCount);
+    if (!pagesToContents) return Buffer.from(await pdfDoc.save());
+
     const tocPages = entries.filter(Boolean).map((e) => e.pageIndex);
-    if (tocPages.length === 0) return pdfBuffer;
+    if (tocPages.length === 0) return Buffer.from(await pdfDoc.save());
     const firstTocPage = Math.min(...tocPages);
+    const lastTocPage = Math.max(...tocPages);
 
     const destFor = (entry) => {
         const page = pages[entry.pageIndex];
@@ -103,7 +127,8 @@ export async function addContentsLinks(pdfBuffer, articleCount, { footerHeightPt
     pages.forEach((page, pageIndex) => {
         // The article this page belongs to: the last one starting on or before it.
         let articleIndex = -1;
-        if (pageIndex < firstTocPage) {
+        const isContentsPage = pageIndex >= firstTocPage && pageIndex <= lastTocPage;
+        if (!isContentsPage) {
             startPages.forEach((start, i) => {
                 if (start != null && start <= pageIndex) articleIndex = i;
             });

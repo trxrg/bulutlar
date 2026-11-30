@@ -10,6 +10,8 @@ import { articleApi } from '../../../backend-adapter/BackendAdapter.js';
 import {
     EXPORT_FONT_FAMILY_OPTIONS,
     EXPORT_PAGE_MARGIN_OPTIONS,
+    EXPORT_PAGE_MARGIN_PRESET_CM,
+    EXPORT_PAGE_MARGIN_SIDES,
     EXPORT_PAGE_SIZE_OPTIONS,
     EXPORT_CUSTOM_MARGIN_MIN_CM,
     EXPORT_CUSTOM_MARGIN_MAX_CM,
@@ -20,6 +22,8 @@ import {
     EXPORT_FONT_SIZE_MAX_PT,
     EXPORT_TITLE_FONT_SIZE,
     EXPORT_SUBTITLE_FONT_SIZE,
+    EXPORT_PAGE_NUMBER_FONT_SIZE,
+    EXPORT_SECTION_TITLE_FONT_SIZE,
 } from '../../../utils/exportFontOptions.js';
 import { showExportSuccessToastr } from '../../../utils/exportToastr.js';
 
@@ -102,6 +106,11 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
     const isDocumentFormat = (format) => format === 'pdf' || format === 'docx';
 
     const [exportOptions, setExportOptions] = useState({
+        separatorDocumentTitle: true,
+        separatorArticleHeader: true,
+        separatorBetweenArticles: true,
+        separatorSectionTitles: true,
+        separatorContentsTitle: true,
         explanation: true,
         mainText: true,
         comment: true,
@@ -117,8 +126,10 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
         fontSize: editorTailwindToPt(editorSettings?.fontSize),
         titleFontSize: EXPORT_TITLE_FONT_SIZE.default,
         subtitleFontSize: EXPORT_SUBTITLE_FONT_SIZE.default,
+        pageNumberFontSize: EXPORT_PAGE_NUMBER_FONT_SIZE.default,
+        sectionTitleFontSize: EXPORT_SECTION_TITLE_FONT_SIZE.default,
         pageMargin: 'normal',
-        pageMarginCustomCm: 1.5,
+        pageMarginCustom: { top: 1.5, right: 1.5, bottom: 1.5, left: 1.5 },
         pageSize: 'A4',
         textAlignment: 'justify',
         lineSpacing: editorSettings?.lineHeight || 'loose',
@@ -126,6 +137,9 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
         documentTitleSeparatePage: false,
         includeGenerationDate: false,
         tableOfContents: true,
+        tableOfContentsPosition: 'end',
+        tocLinksToArticles: true,
+        pageLinksToContents: true,
     });
 
     const [documentTitle, setDocumentTitle] = useState('');
@@ -142,6 +156,22 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
         setExportOptions(prev => ({
             ...prev,
             format
+        }));
+    };
+
+    // Switching to "custom" starts from the preset that was selected, on all four sides.
+    const handlePageMarginChange = (pageMargin) => {
+        setExportOptions(prev => {
+            if (pageMargin !== 'custom' || prev.pageMargin === 'custom') return { ...prev, pageMargin };
+            const cm = EXPORT_PAGE_MARGIN_PRESET_CM[prev.pageMargin] ?? EXPORT_PAGE_MARGIN_PRESET_CM.normal;
+            return { ...prev, pageMargin, pageMarginCustom: { top: cm, right: cm, bottom: cm, left: cm } };
+        });
+    };
+
+    const handleCustomMarginChange = (side, value) => {
+        setExportOptions(prev => ({
+            ...prev,
+            pageMarginCustom: { ...prev.pageMarginCustom, [side]: value },
         }));
     };
 
@@ -443,11 +473,38 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
                                     onChange={() => handleOptionChange('includeGenerationDate')}
                                 />
                                 {exportOptions.format === 'pdf' && (
-                                    <OptionCheckbox
-                                        label={t('include table of contents')}
-                                        checked={exportOptions.tableOfContents}
-                                        onChange={() => handleOptionChange('tableOfContents')}
-                                    />
+                                    <>
+                                        <OptionCheckbox
+                                            label={t('include table of contents')}
+                                            checked={exportOptions.tableOfContents}
+                                            onChange={() => handleOptionChange('tableOfContents')}
+                                        />
+                                        <label className={`flex flex-col gap-1 mt-1 ${exportOptions.tableOfContents ? '' : 'opacity-50'}`}>
+                                            <span className='text-sm' style={{ color: 'var(--text-secondary)' }}>{t('contents position')}</span>
+                                            <select
+                                                value={exportOptions.tableOfContentsPosition}
+                                                onChange={(e) => handleLayoutChange('tableOfContentsPosition', e.target.value)}
+                                                disabled={!exportOptions.tableOfContents}
+                                                className='w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500'
+                                                style={selectStyle}
+                                            >
+                                                <option value='start'>{t('contents at start')}</option>
+                                                <option value='end'>{t('contents at end')}</option>
+                                            </select>
+                                        </label>
+                                        <OptionCheckbox
+                                            label={t('link contents to articles')}
+                                            checked={exportOptions.tocLinksToArticles}
+                                            onChange={() => handleOptionChange('tocLinksToArticles')}
+                                            disabled={!exportOptions.tableOfContents}
+                                        />
+                                        <OptionCheckbox
+                                            label={t('link pages to contents')}
+                                            checked={exportOptions.pageLinksToContents}
+                                            onChange={() => handleOptionChange('pageLinksToContents')}
+                                            disabled={!exportOptions.tableOfContents}
+                                        />
+                                    </>
                                 )}
                             </OptionCard>
                         )}
@@ -519,6 +576,28 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
                                     inputStyle={selectStyle}
                                 />
 
+                                <PtSizeInput
+                                    label={t('section title font size')}
+                                    value={exportOptions.sectionTitleFontSize}
+                                    min={EXPORT_SECTION_TITLE_FONT_SIZE.min}
+                                    max={EXPORT_SECTION_TITLE_FONT_SIZE.max}
+                                    fallback={EXPORT_SECTION_TITLE_FONT_SIZE.default}
+                                    onChange={(v) => handleLayoutChange('sectionTitleFontSize', v)}
+                                    inputStyle={selectStyle}
+                                />
+
+                                {isMultiArticle && exportOptions.format === 'pdf' && exportOptions.tableOfContents && (
+                                    <PtSizeInput
+                                        label={t('page number font size')}
+                                        value={exportOptions.pageNumberFontSize}
+                                        min={EXPORT_PAGE_NUMBER_FONT_SIZE.min}
+                                        max={EXPORT_PAGE_NUMBER_FONT_SIZE.max}
+                                        fallback={EXPORT_PAGE_NUMBER_FONT_SIZE.default}
+                                        onChange={(v) => handleLayoutChange('pageNumberFontSize', v)}
+                                        inputStyle={selectStyle}
+                                    />
+                                )}
+
                                 <label className='flex flex-col gap-1 mt-3'>
                                     <span className='text-sm' style={{ color: 'var(--text-secondary)' }}>{t('line spacing')}</span>
                                     <select
@@ -555,7 +634,7 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
                                     <span className='text-sm' style={{ color: 'var(--text-secondary)' }}>{t('page margin')}</span>
                                     <select
                                         value={exportOptions.pageMargin}
-                                        onChange={(e) => handleLayoutChange('pageMargin', e.target.value)}
+                                        onChange={(e) => handlePageMarginChange(e.target.value)}
                                         className='w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500'
                                         style={selectStyle}
                                     >
@@ -568,28 +647,35 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
                                 </label>
 
                                 {exportOptions.pageMargin === 'custom' && (
-                                    <label className='flex flex-col gap-1 mt-3'>
-                                        <span className='text-sm' style={{ color: 'var(--text-secondary)' }}>
-                                            {t('page margin')} (cm, {EXPORT_CUSTOM_MARGIN_MIN_CM}–{EXPORT_CUSTOM_MARGIN_MAX_CM})
-                                        </span>
-                                        <input
-                                            type='number'
-                                            min={EXPORT_CUSTOM_MARGIN_MIN_CM}
-                                            max={EXPORT_CUSTOM_MARGIN_MAX_CM}
-                                            step={0.1}
-                                            value={exportOptions.pageMarginCustomCm}
-                                            onChange={(e) => handleLayoutChange('pageMarginCustomCm', e.target.value)}
-                                            onBlur={(e) => {
-                                                const value = parseFloat(e.target.value);
-                                                const clamped = Number.isFinite(value)
-                                                    ? Math.min(EXPORT_CUSTOM_MARGIN_MAX_CM, Math.max(EXPORT_CUSTOM_MARGIN_MIN_CM, value))
-                                                    : 1.5;
-                                                handleLayoutChange('pageMarginCustomCm', clamped);
-                                            }}
-                                            className='w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500'
-                                            style={selectStyle}
-                                        />
-                                    </label>
+                                    <div className='grid grid-cols-2 gap-3 mt-3'>
+                                        {EXPORT_PAGE_MARGIN_SIDES.map((side) => (
+                                            <label key={side} className='flex flex-col gap-1'>
+                                                <span className='text-sm' style={{ color: 'var(--text-secondary)' }}>
+                                                    {t(`margin ${side}`)} (cm)
+                                                </span>
+                                                <input
+                                                    type='number'
+                                                    min={EXPORT_CUSTOM_MARGIN_MIN_CM}
+                                                    max={EXPORT_CUSTOM_MARGIN_MAX_CM}
+                                                    step={0.1}
+                                                    value={exportOptions.pageMarginCustom[side]}
+                                                    onChange={(e) => handleCustomMarginChange(side, e.target.value)}
+                                                    onBlur={(e) => {
+                                                        const value = parseFloat(e.target.value);
+                                                        const clamped = Number.isFinite(value)
+                                                            ? Math.min(EXPORT_CUSTOM_MARGIN_MAX_CM, Math.max(EXPORT_CUSTOM_MARGIN_MIN_CM, value))
+                                                            : EXPORT_PAGE_MARGIN_PRESET_CM.normal;
+                                                        handleCustomMarginChange(side, clamped);
+                                                    }}
+                                                    className='w-full p-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500'
+                                                    style={selectStyle}
+                                                />
+                                            </label>
+                                        ))}
+                                        <p className='col-span-2 text-sm' style={{ color: 'var(--text-tertiary)' }}>
+                                            {EXPORT_CUSTOM_MARGIN_MIN_CM}–{EXPORT_CUSTOM_MARGIN_MAX_CM} cm
+                                        </p>
+                                    </div>
                                 )}
 
                                 {exportOptions.format === 'pdf' && (
@@ -608,6 +694,44 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
                                             ))}
                                         </select>
                                     </label>
+                                )}
+                            </OptionCard>
+                        )}
+
+                        {exportOptions.format === 'pdf' && (
+                            <OptionCard title={t('separator lines')}>
+                                {isMultiArticle && (
+                                    <OptionCheckbox
+                                        label={t('below document title')}
+                                        checked={exportOptions.separatorDocumentTitle}
+                                        onChange={() => handleOptionChange('separatorDocumentTitle')}
+                                        disabled={!exportOptions.includeDocumentTitle}
+                                    />
+                                )}
+                                {isMultiArticle && (
+                                    <OptionCheckbox
+                                        label={t('below contents title')}
+                                        checked={exportOptions.separatorContentsTitle}
+                                        onChange={() => handleOptionChange('separatorContentsTitle')}
+                                        disabled={!exportOptions.tableOfContents}
+                                    />
+                                )}
+                                <OptionCheckbox
+                                    label={t('below article header')}
+                                    checked={exportOptions.separatorArticleHeader}
+                                    onChange={() => handleOptionChange('separatorArticleHeader')}
+                                />
+                                <OptionCheckbox
+                                    label={t('below section titles')}
+                                    checked={exportOptions.separatorSectionTitles}
+                                    onChange={() => handleOptionChange('separatorSectionTitles')}
+                                />
+                                {isMultiArticle && (
+                                    <OptionCheckbox
+                                        label={t('between articles')}
+                                        checked={exportOptions.separatorBetweenArticles}
+                                        onChange={() => handleOptionChange('separatorBetweenArticles')}
+                                    />
                                 )}
                             </OptionCard>
                         )}

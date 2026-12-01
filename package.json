@@ -1,6 +1,6 @@
 {
   "name": "bulutlar",
-  "version": "2.3.3",
+  "version": "2.4.0",
   "description": "",
   "main": "public/electron.js",
   "homepage": "./",

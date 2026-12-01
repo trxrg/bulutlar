@@ -1,10 +1,11 @@
 import fs from 'fs-extra';
-import os from 'os';
 import path from 'path';
 import { ipcMain, dialog } from 'electron';
 import sqlite3 from 'sqlite3';
 import { open } from 'sqlite';
 import { createStoreZipArchive } from '../sync/createStoreZipArchive.js';
+import { makePrivateTempDir, removePrivateTempDir } from '../lib/privateTemp.js';
+import { encryptFile, ENVELOPE_KIND_LIBRARY, exportPassphraseOrNull } from '../crypto/envelope.js';
 
 import { mainWindow } from '../main.js';
 import { initDB, stopSequelize, startSequelize, sequelize } from '../sequelize/index.js';
@@ -312,7 +313,7 @@ function remapMediaIdsInDraftJson(jsonString, mediaIdMaps, mediaPathMaps) {
 function initService() {
     ipcMain.handle('DB/handleExport', () => handleExport());
     ipcMain.handle('DB/handleAdvancedExport', (event, options) => handleAdvancedExport(options));
-    ipcMain.handle('DB/handleAdvancedExportZip', (event, options) => handleAdvancedExportZip(options));
+    ipcMain.handle('DB/handleAdvancedExportZip', (event, options, passphrase) => handleAdvancedExportZip(options, passphrase));
     ipcMain.handle('DB/handleImport', async () => handleImport());
     ipcMain.handle('DB/handleMergeImport', async () => handleMergeImport());
     ipcMain.handle('DB/handleShareArticles', (event, articleIds, options) => handleShareArticles(articleIds, options));
@@ -546,42 +547,60 @@ async function handleAdvancedExport(options) {
 // zip with whatever tool they have. We control the ZIP encoding so non-ASCII
 // media filenames survive the trip to the mobile importer (see
 // writeMobileImportZip for the load-bearing properties).
-async function handleAdvancedExportZip(options) {
+//
+// With a passphrase the zip is encrypted (see backend/crypto/envelope.js)
+// and saved as .bltlib; the phone asks for the passphrase on import, and
+// the plaintext zip is only ever written to the app's private temp folder.
+// Without one it is saved as a plain .zip, for phones on an app version
+// that can't decrypt.
+async function handleAdvancedExportZip(options, rawPassphrase) {
+    const passphrase = exportPassphraseOrNull(rawPassphrase);
     const dateTime = new Date().toISOString().replace(/[:.]/g, '-');
 
-    const result = await dialog.showSaveDialog(mainWindow, {
-        defaultPath: `data-export-${dateTime}.zip`,
-        filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
-    });
+    const result = await dialog.showSaveDialog(mainWindow, passphrase
+        ? {
+            defaultPath: `data-export-${dateTime}.bltlib`,
+            filters: [{ name: 'Encrypted Bulutlar library', extensions: ['bltlib'] }],
+        }
+        : {
+            defaultPath: `data-export-${dateTime}.zip`,
+            filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
+        });
 
     if (result.canceled || !result.filePath) {
         console.info('Advanced zip export cancelled');
         return;
     }
 
-    const zipPath = result.filePath;
+    const outputPath = result.filePath;
     const sourceDir = path.dirname(config.contentDbPath);
 
     // Build the trimmed content.db in a temp dir, reusing the same
     // DB-modification pipeline the folder export uses. The media files
     // themselves are streamed straight from the live data folder into the
     // zip, so we never copy them to a staging folder first.
-    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'bulutlar-zip-export-'));
+    const tmpDir = await makePrivateTempDir('zip-export-');
     const tmpDbPath = path.join(tmpDir, 'content.db');
+    const tmpZipPath = path.join(tmpDir, 'library.zip');
 
     try {
         await fs.copy(config.contentDbPath, tmpDbPath);
         await modifyExportedDatabase(tmpDbPath, options);
 
-        await writeMobileImportZip(zipPath, tmpDbPath, sourceDir);
+        if (passphrase) {
+            await writeMobileImportZip(tmpZipPath, tmpDbPath, sourceDir);
+            await encryptFile(tmpZipPath, outputPath, passphrase, ENVELOPE_KIND_LIBRARY);
+        } else {
+            await writeMobileImportZip(outputPath, tmpDbPath, sourceDir);
+        }
 
-        console.info(`Advanced zip export completed to ${zipPath}`);
-        return zipPath;
+        console.info(`Advanced zip export completed to ${outputPath}`);
+        return outputPath;
     } catch (err) {
         console.error('Error in DBService handleAdvancedExportZip ', err);
         throw err;
     } finally {
-        await fs.remove(tmpDir);
+        await removePrivateTempDir(tmpDir);
     }
 }
 

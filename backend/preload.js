@@ -146,7 +146,7 @@ contextBridge.exposeInMainWorld('api', {
     loadSampleData: () => ipcRenderer.invoke('DB/loadSampleData'),
     handleExport: () => ipcRenderer.invoke('DB/handleExport'),
     handleAdvancedExport: (options) => ipcRenderer.invoke('DB/handleAdvancedExport', options),
-    handleAdvancedExportZip: (options) => ipcRenderer.invoke('DB/handleAdvancedExportZip', options),
+    handleAdvancedExportZip: (options, passphrase) => ipcRenderer.invoke('DB/handleAdvancedExportZip', options, passphrase),
     handleImport: () => ipcRenderer.invoke('DB/handleImport'),
     handleMergeImport: () => ipcRenderer.invoke('DB/handleMergeImport'),
     handleShareArticles: (articleIds, options) => ipcRenderer.invoke('DB/handleShareArticles', articleIds, options),
@@ -174,12 +174,12 @@ contextBridge.exposeInMainWorld('api', {
   sharing: {
     getCandidates:   ()                                          => ipcRenderer.invoke('sharing/getCandidates'),
     getLastExport:   ()                                          => ipcRenderer.invoke('sharing/getLastExport'),
-    exportBundle:    ({ latestState, manualDelete, outputDir }) => ipcRenderer.invoke('sharing/exportBundle', { latestState, manualDelete, outputDir }),
-    exportSingleArticleBundle: ({ articleId, articleIds, options, outputDir }) => ipcRenderer.invoke('sharing/exportSingleArticleBundle', { articleId, articleIds, options, outputDir }),
+    exportBundle:    ({ latestState, manualDelete, outputDir, passphrase }) => ipcRenderer.invoke('sharing/exportBundle', { latestState, manualDelete, outputDir, passphrase }),
+    exportSingleArticleBundle: ({ articleId, articleIds, options, outputDir, passphrase }) => ipcRenderer.invoke('sharing/exportSingleArticleBundle', { articleId, articleIds, options, outputDir, passphrase }),
     chooseOutputDir: (opts)                                     => ipcRenderer.invoke('sharing/chooseOutputDir', opts || {}),
     showInFolder:    (filePath)                                 => ipcRenderer.invoke('sharing/showInFolder', filePath),
     chooseBundleFile: ()                                        => ipcRenderer.invoke('sharing/chooseBundleFile'),
-    importBundle:    (filePath)                                 => ipcRenderer.invoke('sharing/importBundle', filePath),
+    importBundle:    (filePath, passphrase)                     => ipcRenderer.invoke('sharing/importBundle', filePath, passphrase),
     // click-to-open (cold launch): renderer pulls any path queued before its
     // listener was ready (and the initial launch argv). Call once on mount.
     takePendingBlt: ()                                          => ipcRenderer.invoke('sharing/takePendingBlt'),

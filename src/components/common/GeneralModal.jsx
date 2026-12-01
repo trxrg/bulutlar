@@ -1,11 +1,14 @@
 import Modal from 'react-modal';
 import { XMarkIcon } from '@heroicons/react/24/solid'; // Import v2 icons
 
-const GeneralModal = ({ isOpen, onRequestClose, title, children, style }) => {
+// `overlayZIndex` lifts a modal above others; needed when one modal opens
+// from inside another, since equal z-indexes stack by mount order.
+const GeneralModal = ({ isOpen, onRequestClose, title, children, style, overlayZIndex }) => {
     return (
         <Modal
             isOpen={isOpen}
             onRequestClose={onRequestClose}
+            style={overlayZIndex != null ? { overlay: { zIndex: overlayZIndex } } : undefined}
             className="fixed inset-0 flex items-center justify-center p-4 z-50 focus:outline-none"
             overlayClassName="fixed inset-0 bg-black bg-opacity-75 z-50 focus:outline-none"
             shouldFocusAfterRender={false}

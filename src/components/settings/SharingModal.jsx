@@ -5,6 +5,7 @@ import KeyboardArrowLeftIcon from '@mui/icons-material/KeyboardArrowLeft';
 import FolderOpenIcon from '@mui/icons-material/FolderOpen';
 import { AppContext } from '../../store/app-context';
 import GeneralModal from '../common/GeneralModal';
+import usePassphrasePrompt from '../../hooks/usePassphrasePrompt';
 
 // Q5: bundle size cap soft warning at 250 MB. WhatsApp's hard limit is
 // 2 GB but we want headroom. Hardcoded for v1; user-configurable can
@@ -57,6 +58,7 @@ function humanBytes(bytes) {
 
 const SharingModal = ({ isOpen, onRequestClose }) => {
     const { translate: t } = useContext(AppContext);
+    const { askPassphrase, passphraseModal } = usePassphrasePrompt();
 
     const [loading, setLoading] = useState(true);
     const [generating, setGenerating] = useState(false);
@@ -211,6 +213,13 @@ const SharingModal = ({ isOpen, onRequestClose }) => {
             else if (mode === 'manualDelete') manualDelete.push(uuid);
         }
 
+        // Encrypted with a passphrase typed here (the phone asks for the
+        // same one), unless the user unticks "Encrypt" for phones on an
+        // older app version. Cancel aborts silently.
+        const choice = await askPassphrase('create');
+        if (!choice) return;
+        const { passphrase } = choice;
+
         // Ask the user where to put the .blt file before doing any work.
         // If the dialog is cancelled, abort silently.
         let outputDir = null;
@@ -231,7 +240,7 @@ const SharingModal = ({ isOpen, onRequestClose }) => {
         setResultFilePath('');
 
         try {
-            const result = await window.api.sharing.exportBundle({ latestState, manualDelete, outputDir });
+            const result = await window.api.sharing.exportBundle({ latestState, manualDelete, outputDir, passphrase });
             setResultSummary(result.summary);
             setResultFilePath(result.filePath);
             // Reset selection for next round but keep candidates fresh.
@@ -259,6 +268,8 @@ const SharingModal = ({ isOpen, onRequestClose }) => {
     // ------------------------------------------------------------------
 
     return (
+        <>
+        {passphraseModal}
         <GeneralModal
             isOpen={isOpen}
             onRequestClose={onRequestClose}
@@ -519,6 +530,7 @@ const SharingModal = ({ isOpen, onRequestClose }) => {
                 </Box>
             </div>
         </GeneralModal>
+        </>
     );
 };
 

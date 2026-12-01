@@ -11,9 +11,11 @@ import toastr from 'toastr';
 import LoadingToastr from '../common/LoadingToastr';
 import AdvancedExportDialog from './AdvancedExportDialog';
 import ConfirmModal from '../common/ConfirmModal';
+import usePassphrasePrompt from '../../hooks/usePassphrasePrompt';
 
 const DatabaseSettings = () => {
     const { translate: t, resetTabs } = useContext(AppContext);
+    const { askPassphrase, passphraseModal } = usePassphrasePrompt();
     const { fetchAllData } = useContext(DBContext);
     const [backupDir, setBackupDir] = useState('');
     const [showAdvancedExport, setShowAdvancedExport] = useState(false);
@@ -167,11 +169,20 @@ const DatabaseSettings = () => {
 
     const handleAdvancedExport = async (options) => {
         const isZip = advancedExportMode === 'zip';
+        // The zip is for the phone, so it is encrypted with a passphrase
+        // typed here unless the user unticks "Encrypt" (older phone app
+        // versions). Folder exports stay unencrypted.
+        let passphrase = null;
+        if (isZip) {
+            const choice = await askPassphrase('create');
+            if (!choice) return;
+            passphrase = choice.passphrase;
+        }
         console.log(`Advanced ${isZip ? 'zip ' : ''}exporting database with options:`, options);
         const loader = LoadingToastr.show(t('exporting') + '...', LoadingToastr.colors.green);
         try {
             const result = isZip
-                ? await dbApi.handleAdvancedExportZip(options)
+                ? await dbApi.handleAdvancedExportZip(options, passphrase)
                 : await dbApi.handleAdvancedExport(options);
             if (result) {
                 console.log('Database exported successfully to ', result);
@@ -192,6 +203,7 @@ const DatabaseSettings = () => {
 
     return (
         <>
+            {passphraseModal}
             <div className='flex flex-row gap-3'>
                 <div className='flex flex-col gap-3 w-fit'>
                     <Button startIcon={<FileUploadIcon />} {...secondaryButtonProps} onClick={handleBackupDb}>

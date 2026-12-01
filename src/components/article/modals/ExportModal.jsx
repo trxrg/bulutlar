@@ -26,6 +26,7 @@ import {
     EXPORT_SECTION_TITLE_FONT_SIZE,
 } from '../../../utils/exportFontOptions.js';
 import { showExportSuccessToastr } from '../../../utils/exportToastr.js';
+import usePassphrasePrompt from '../../../hooks/usePassphrasePrompt.jsx';
 
 // A single labelled checkbox used throughout the content-selection cards.
 const OptionCheckbox = ({ checked, onChange, label, disabled = false }) => (
@@ -102,6 +103,7 @@ const muiSelectMenuProps = {
 
 const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArticle = false }) => {
     const { translate: t, editorSettings, getLanguage } = useContext(AppContext);
+    const { askPassphrase, passphraseModal } = usePassphrasePrompt();
     const showBltOption = isMultiArticle ? (articleIds?.length > 0) : !!article;
     const isDocumentFormat = (format) => format === 'pdf' || format === 'docx';
 
@@ -335,6 +337,13 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
                 return;
             }
 
+            // Encrypted with a passphrase typed here (the phone asks for the
+            // same one), unless the user unticks "Encrypt" for phones on an
+            // older app version. Cancel keeps the modal open.
+            const choice = await askPassphrase('create');
+            if (!choice) return;
+            const { passphrase } = choice;
+
             // Ask where to drop the .blt before doing any work; abort silently
             // if the directory dialog is cancelled.
             const outputDir = await window.api.sharing.chooseOutputDir({
@@ -350,6 +359,7 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
                 articleIds: ids,
                 options: exportOptions,
                 outputDir,
+                passphrase,
             });
 
             loadingToastr.hide();
@@ -400,6 +410,8 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
     const showMultiDocumentTitleSettings = isMultiArticle && showDocumentLayoutSettings;
 
     return (
+        <>
+        {passphraseModal}
         <GeneralModal
             isOpen={isOpen}
             onRequestClose={onRequestClose}
@@ -781,6 +793,7 @@ const ExportModal = ({ isOpen, onRequestClose, article, articleIds, isMultiArtic
                 </div>
             </div>
         </GeneralModal>
+        </>
     );
 };
 

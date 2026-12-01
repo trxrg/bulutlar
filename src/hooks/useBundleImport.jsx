@@ -6,6 +6,12 @@ import LoadingToastr from '../components/common/LoadingToastr';
 import ConfirmModal from '../components/common/ConfirmModal';
 import GeneralModal from '../components/common/GeneralModal';
 import ActionButton from '../components/common/ActionButton';
+import usePassphrasePrompt from './usePassphrasePrompt';
+
+// Error tokens thrown by the backend for encrypted bundles
+// (backend/crypto/envelope.js).
+const PASSPHRASE_REQUIRED = 'PASSPHRASE_REQUIRED';
+const WRONG_PASSPHRASE = 'WRONG_PASSPHRASE';
 
 // Shared .blt import flow used by both entry points:
 //   - the Settings "Import Bundle" button (no path → opens a file picker)
@@ -28,6 +34,7 @@ function basename(p) {
 export default function useBundleImport() {
     const { translate: t, resetTabs } = useContext(AppContext);
     const { fetchAllData } = useContext(DBContext);
+    const { askPassphrase, passphraseModal } = usePassphrasePrompt();
 
     const [pendingPath, setPendingPath] = useState(null);
     const [confirmOpen, setConfirmOpen] = useState(false);
@@ -65,9 +72,27 @@ export default function useBundleImport() {
             return;
         }
         setImporting(true);
-        const loader = LoadingToastr.show(t('importing') + '...', LoadingToastr.colors.blue);
+        const showLoader = () => LoadingToastr.show(t('importing') + '...', LoadingToastr.colors.blue);
+        let loader = showLoader();
         try {
-            const summary = await window.api.sharing.importBundle(target);
+            // Encrypted bundles: the first attempt has no passphrase; the
+            // backend says so and we ask, repeating after a wrong one.
+            let passphrase;
+            let summary;
+            for (;;) {
+                try {
+                    summary = await window.api.sharing.importBundle(target, passphrase);
+                    break;
+                } catch (err) {
+                    const msg = err?.message || '';
+                    const wrong = msg.includes(WRONG_PASSPHRASE);
+                    if (!wrong && !msg.includes(PASSPHRASE_REQUIRED)) throw err;
+                    loader.hide();
+                    passphrase = await askPassphrase('enter', wrong);
+                    if (!passphrase) return;
+                    loader = showLoader();
+                }
+            }
             if (!summary) return;
             // Only refresh the UI when the apply actually changed something —
             // a no-op import (already applied, or everything revision-gated)
@@ -102,17 +127,20 @@ export default function useBundleImport() {
             setImporting(false);
             setPendingPath(null);
         }
-    }, [pendingPath, importing, t, fetchAllData, resetTabs]);
+    }, [pendingPath, importing, t, fetchAllData, resetTabs, askPassphrase]);
 
     const confirmMessage = t('confirm import bundle') + (pendingPath ? `\n\n${basename(pendingPath)}` : '');
 
     const confirmModal = (
-        <ConfirmModal
-            isOpen={confirmOpen}
-            message={confirmMessage}
-            onClose={cancelImport}
-            onConfirm={confirmImport}
-        />
+        <>
+            <ConfirmModal
+                isOpen={confirmOpen}
+                message={confirmMessage}
+                onClose={cancelImport}
+                onConfirm={confirmImport}
+            />
+            {passphraseModal}
+        </>
     );
 
     const closeResult = useCallback(() => setResultEffects(null), []);

@@ -1,3 +1,4 @@
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { app } from 'electron';
@@ -26,6 +27,7 @@ const development = {
     audiosFolderPath: path.resolve(__dirname, "../data/active/audios"),
     videosFolderPath: path.resolve(__dirname, "../data/active/videos"),
     publicFolderPath: path.resolve(__dirname, "../public"),
+    tempFolderPath: path.resolve(__dirname, "../data/tmp"),
 };
 
 const production = {
@@ -38,6 +40,10 @@ const production = {
     audiosFolderPath: path.join(userDataPath, "/data/active/audios"),
     videosFolderPath: path.join(userDataPath, "/data/active/videos"),
     publicFolderPath: path.resolve(__dirname, '../public'),
+    // Plaintext working copies made while encrypting exports or decrypting
+    // imports. Inside the app's own folder (not the shared system temp dir)
+    // and emptied on every launch. Outside data/active/ so backups skip it.
+    tempFolderPath: path.join(userDataPath, "/data/tmp"),
 };
 
 const changeDbBackupFolderPath = (newPath) => {
@@ -64,6 +70,13 @@ const initConfig = () => {
     log.transports.console.format = '{h}:{i}:{s}.{ms} [{level}] [{processType}] {text}';
 
     Object.assign(console, log.functions);
+
+    // Remove plaintext leftovers from an export/import that was interrupted.
+    try {
+        fs.rmSync(config.tempFolderPath, { recursive: true, force: true });
+    } catch (err) {
+        console.warn('Could not clear temp folder:', err.message);
+    }
 
     console.info('Config initialized');
     console.info('userDataPath:', userDataPath);

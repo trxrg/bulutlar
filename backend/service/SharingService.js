@@ -14,6 +14,7 @@
 
 import { ipcMain, app, dialog } from 'electron';
 import { Op, QueryTypes } from 'sequelize';
+import fs from 'fs/promises';
 import path from 'path';
 
 import { sequelize } from '../sequelize/index.js';
@@ -29,6 +30,15 @@ import { pickMediaExt } from '../sync/mediaPath.js';
 import { mainWindow } from '../main.js';
 import storeService from './StoreService.js';
 import { showItemInFolder } from '../lib/showItemInFolder.js';
+import { makePrivateTempDir, removePrivateTempDir } from '../lib/privateTemp.js';
+import {
+    decryptFile,
+    encryptFile,
+    ENVELOPE_KIND_SYNC_BUNDLE,
+    exportPassphraseOrNull,
+    isEnvelopeFile,
+    PASSPHRASE_REQUIRED,
+} from '../crypto/envelope.js';
 
 function assertSharingAdmin() {
     if (!storeService.isSharingAdminEnabled()) {
@@ -62,12 +72,12 @@ function initService() {
     ipcMain.handle('sharing/chooseBundleFile', async () => {
         return await chooseBundleFile();
     });
-    ipcMain.handle('sharing/importBundle', async (_event, filePath) => {
+    ipcMain.handle('sharing/importBundle', async (_event, filePath, passphrase) => {
         const target = typeof filePath === 'string' && filePath.length > 0
             ? filePath
             : await chooseBundleFile();
         if (!target) return null; // user cancelled the dialog
-        return await importBundleFromPath(target);
+        return await importBundleFromPath(target, passphrase);
     });
 
     console.info('SharingService initialized');
@@ -93,12 +103,49 @@ async function chooseBundleFile() {
 // by the Settings "import" button and the OS file-open (click-to-open) flow
 // wired in main.js. Throws on a malformed/corrupt bundle so the caller can
 // surface the error.
-export async function importBundleFromPath(filePath) {
+//
+// Encrypted bundles need the export passphrase. Without one this throws
+// Error(PASSPHRASE_REQUIRED); a wrong one throws Error(WRONG_PASSPHRASE).
+// The renderer asks the user and calls again.
+export async function importBundleFromPath(filePath, passphrase) {
     console.info('Importing .blt bundle from', filePath);
-    const bundle = await readBundle(filePath);
-    const summary = await applyBundle(sequelize, config, bundle);
-    console.info('Bundle import complete:', JSON.stringify(summary));
-    return summary;
+    let tempDir = null;
+    try {
+        let bundlePath = filePath;
+        if (await isEnvelopeFile(filePath)) {
+            if (typeof passphrase !== 'string' || passphrase.length === 0) {
+                throw new Error(PASSPHRASE_REQUIRED);
+            }
+            tempDir = await makePrivateTempDir('import-');
+            bundlePath = path.join(tempDir, 'bundle.blt');
+            await decryptFile(filePath, bundlePath, passphrase, ENVELOPE_KIND_SYNC_BUNDLE);
+        }
+        const bundle = await readBundle(bundlePath);
+        const summary = await applyBundle(sequelize, config, bundle);
+        console.info('Bundle import complete:', JSON.stringify(summary));
+        return summary;
+    } finally {
+        await removePrivateTempDir(tempDir);
+    }
+}
+
+// With a passphrase: builds the bundle into a private temp folder, then
+// writes only the encrypted file to `input.outputDir` under the same name,
+// so the plaintext .blt never appears in the user's chosen folder.
+// Without one (export for phones on an older app version): builds the
+// plain .blt straight into `input.outputDir`, as before encryption.
+async function buildEncryptedBundle(input, passphrase) {
+    if (passphrase == null) return buildBundle(input);
+    const tempDir = await makePrivateTempDir('export-');
+    try {
+        const built = await buildBundle({ ...input, outputDir: tempDir });
+        const filePath = path.join(input.outputDir, path.basename(built.filePath));
+        await encryptFile(built.filePath, filePath, passphrase, ENVELOPE_KIND_SYNC_BUNDLE);
+        const { size } = await fs.stat(filePath);
+        return { ...built, filePath, sizeBytes: size };
+    } finally {
+        await removePrivateTempDir(tempDir);
+    }
 }
 
 // Prompt the user to pick a destination directory for the .blt file.
@@ -249,6 +296,7 @@ async function loadDeleteTimestamps(uuids) {
 // =====================================================================
 
 async function exportBundle(picks) {
+    const passphrase = exportPassphraseOrNull(picks?.passphrase);
     const latestState = Array.isArray(picks?.latestState) ? picks.latestState : [];
     const manualDelete = Array.isArray(picks?.manualDelete) ? picks.manualDelete : [];
     const requestedOutputDir = typeof picks?.outputDir === 'string' && picks.outputDir.length > 0
@@ -662,7 +710,7 @@ async function exportBundle(picks) {
         try { return app.getPath('downloads'); } catch { return process.cwd(); }
     })();
 
-    const buildResult = await buildBundle({
+    const buildResult = await buildEncryptedBundle({
         articles: articleRows,
         owners: ownerRows,
         categories: categoryRows,
@@ -680,7 +728,7 @@ async function exportBundle(picks) {
         autoDeletes,
         sourceAppVersion,
         outputDir,
-    });
+    }, passphrase);
 
     // ------------------------------------------------------------------
     // 10. Persist bookkeeping in a single transaction.
@@ -775,6 +823,7 @@ async function exportBundle(picks) {
 // Pending desktop article-deletes are auto-included as tombstones, same
 // as exportBundle (so a fresh receiver converges on deletions too).
 async function exportSingleArticleBundle(picks) {
+    const passphrase = exportPassphraseOrNull(picks?.passphrase);
     const articleIds = Array.isArray(picks?.articleIds) && picks.articleIds.length > 0
         ? picks.articleIds
         : picks?.articleId != null
@@ -1126,7 +1175,7 @@ async function exportSingleArticleBundle(picks) {
         try { return app.getPath('downloads'); } catch { return process.cwd(); }
     })();
 
-    const buildResult = await buildBundle({
+    const buildResult = await buildEncryptedBundle({
         articles: articleRows,
         owners: ownerRows,
         categories: categoryRows,
@@ -1144,7 +1193,7 @@ async function exportSingleArticleBundle(picks) {
         autoDeletes,
         sourceAppVersion,
         outputDir,
-    });
+    }, passphrase);
 
     // Stamp ONLY the auto-included tombstones as exported, so each pending
     // delete ships exactly once instead of riding along in every ad-hoc

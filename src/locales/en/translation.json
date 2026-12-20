@@ -434,6 +434,10 @@
     "error recalculating read times": "Error recalculating read times",
 
     "copy as text": "Copy as Text",
+    "copy kunye": "Copy Citation (Künye)",
+    "kunye copied": "Künye copied",
+    "article copied": "Article copied",
+    "more actions": "More actions",
     "copied to clipboard": "Copied to clipboard",
     "export article": "Export Article",
     "export selected articles": "Export Selected Articles",

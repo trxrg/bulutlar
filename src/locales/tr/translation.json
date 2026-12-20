@@ -442,6 +442,10 @@
     "pause": "Duraklat",
 
     "copy as text": "Metin Olarak Kopyala",
+    "copy kunye": "Künyeyi Kopyala",
+    "kunye copied": "Künye kopyalandı",
+    "article copied": "Yazı kopyalandı",
+    "more actions": "Diğer işlemler",
     "copied to clipboard": "Panoya kopyalandı",
     "export article": "Yazıyı Dışa Aktar",
     "export selected articles": "Seçili Yazıları Dışa Aktar",

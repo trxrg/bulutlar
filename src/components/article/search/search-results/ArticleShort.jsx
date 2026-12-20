@@ -1,6 +1,7 @@
 import parse from 'html-react-parser';
 import TagButton from '../../../tag/TagButton';
 import React, { useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import toastr from 'toastr';
 import { DBContext } from '../../../../store/db-context';
 import { AppContext } from '../../../../store/app-context';
 import { SearchContext } from '../../../../store/search-context';
@@ -10,13 +11,22 @@ import StarIcon from '@mui/icons-material/Star';
 import StarBorderIcon from '@mui/icons-material/StarBorder';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
+import { EllipsisVerticalIcon } from '@heroicons/react/24/solid';
 import ArticleInfo from '../../ArticleInfo';
+import ContextMenu from '../../../common/ContextMenu.jsx';
+import ConfirmModal from '../../../common/ConfirmModal.jsx';
+import { buildArticleKunyeText, buildArticleFullText } from '../../../../utils/articleClipboard.js';
+
+const MENU_WIDTH = 220;
 
 const ArticleShort = React.memo(({ article, keywords, handleClick }) => {
 
     const [isSelected, setIsSelected] = useState(false);
-    const { getCategoryById, getTagById, fetchArticleById } = useContext(DBContext);
-    const { translate: t } = useContext(AppContext);
+    const [menuOpen, setMenuOpen] = useState(false);
+    const [menuPosition, setMenuPosition] = useState({ top: 0, left: 0 });
+    const [isDeleteConfirmModalOpen, setDeleteConfirmModalOpen] = useState(false);
+    const { getCategoryById, getTagById, getOwnerById, fetchArticleById } = useContext(DBContext);
+    const { translate: t, hijriDateEnabled, beforeDeleteArticle, afterDeleteArticle } = useContext(AppContext);
     const { areArticlesSelectable, allOrNoneSelected, selectAllOrNoneClicks, selectArticle, deselectArticle } = useContext(SearchContext);
 
     const numberOfTags = 3;
@@ -164,6 +174,45 @@ const ArticleShort = React.memo(({ article, keywords, handleClick }) => {
         return result.trim();
     };
 
+    const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+    const handleMenuButtonClick = (e) => {
+        e.stopPropagation();
+        if (menuOpen) {
+            setMenuOpen(false);
+            return;
+        }
+        const rect = e.currentTarget.getBoundingClientRect();
+        setMenuPosition({ top: rect.bottom + 4, left: Math.max(8, rect.right - MENU_WIDTH) });
+        setMenuOpen(true);
+    };
+
+    const copyToClipboard = async (buildText, successMessage) => {
+        setMenuOpen(false);
+        try {
+            const text = buildText(article, { getOwnerById, getCategoryById, t, hijriDateEnabled });
+            await navigator.clipboard.writeText(text);
+            toastr.success(successMessage);
+        } catch (error) {
+            console.error(error);
+            toastr.error(t('error occurred'));
+        }
+    };
+
+    const handleDeleteConfirmed = async () => {
+        try {
+            beforeDeleteArticle(article.id);
+            await articleApi.deleteById(article.id);
+            setDeleteConfirmModalOpen(false);
+            afterDeleteArticle(article.id);
+        } catch (error) {
+            console.error(error);
+            toastr.error(t('error occurred'));
+        }
+    };
+
+    const menuItemClass = 'w-full px-4 py-2 text-left text-base rounded hover:bg-opacity-10 hover:bg-gray-500';
+
     const handleStarClick = async (e) => {
         e.stopPropagation();
         await articleApi.setIsStarred(article.id, !article.isStarred);
@@ -188,20 +237,23 @@ const ArticleShort = React.memo(({ article, keywords, handleClick }) => {
             <div className='flex flex-1 flex-col overflow-hidden px-10 py-6 text-xl' onClick={(e) => handleClick(e, article.id)} style={{ color: 'var(--text-primary)' }}>
                 <div className='flex justify-between'>
                     <h2 className="text-2xl font-bold break-words" style={{ color: 'var(--text-primary)' }}>{keywords ? parse(highlightedTitle) : article.title}</h2>
-                    <div className='flex gap-2 flex-shrink-0'>
-                        <div onClick={toggleStar} className='cursor-pointer' title={t('starred')}>
+                    <div className='flex gap-2 flex-shrink-0 items-start'>
+                        <div onClick={toggleStar} className='cursor-pointer flex' title={t('starred')}>
                             {article.isStarred ? (
                                 <StarIcon style={{ fontSize: '2rem', color: '#FFD700' }} className="hover:scale-125" />
                             ) : (
                                 <StarBorderIcon style={{ fontSize: '2rem', color: '#B0B0B0' }} className="hover:scale-125" />
                             )}
                         </div>
-                        <div onClick={toggleRead} className='cursor-pointer' title={article.isRead ? t('mark as unread') : t('mark as read')}>
+                        <div onClick={toggleRead} className='cursor-pointer flex' title={article.isRead ? t('mark as unread') : t('mark as read')}>
                             {article.isRead ? (
                                 <CheckCircleIcon style={{ fontSize: '2rem', color: '#4CAF50' }} className="hover:scale-125" />
                             ) : (
                                 <CheckCircleOutlineIcon style={{ fontSize: '2rem', color: '#B0B0B0' }} className="hover:scale-125" />
                             )}
+                        </div>
+                        <div onClick={handleMenuButtonClick} onMouseDown={(e) => e.stopPropagation()} className='cursor-pointer flex' title={t('more actions')}>
+                            <EllipsisVerticalIcon className="w-8 h-8 hover:scale-125" style={{ color: '#B0B0B0' }} />
                         </div>
                     </div>
                 </div>
@@ -228,6 +280,25 @@ const ArticleShort = React.memo(({ article, keywords, handleClick }) => {
                     {article.tags.length > numberOfTags ? <h4 className='inline-block'>...</h4> : undefined}
                 </div>
             </div>
+            {/* Rendered outside the clickable body so portal clicks don't bubble into handleClick */}
+            <ContextMenu isOpen={menuOpen} onClose={closeMenu} position={menuPosition}>
+                <div className='flex flex-col' style={{ width: MENU_WIDTH - 20, color: 'var(--text-primary)' }}>
+                    <button className={menuItemClass} onClick={() => copyToClipboard(buildArticleKunyeText, t('kunye copied'))}>
+                        {t('copy kunye')}
+                    </button>
+                    <button className={menuItemClass} onClick={() => copyToClipboard(buildArticleFullText, t('article copied'))}>
+                        {t('copy as text')}
+                    </button>
+                    <button className={menuItemClass} style={{ color: '#dc2626' }} onClick={() => { setMenuOpen(false); setDeleteConfirmModalOpen(true); }}>
+                        {t('delete article')}
+                    </button>
+                </div>
+            </ContextMenu>
+            <ConfirmModal message={t('article delete confirmation question')}
+                onClose={() => setDeleteConfirmModalOpen(false)}
+                onConfirm={handleDeleteConfirmed}
+                isOpen={isDeleteConfirmModalOpen}
+            />
         </div >
     );
 });

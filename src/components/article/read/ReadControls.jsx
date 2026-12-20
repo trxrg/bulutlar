@@ -17,7 +17,7 @@ import { EllipsisHorizontalIcon } from '@heroicons/react/24/solid';
 import ArticlePreferencesModal from '../modals/ArticlePreferencesModal.jsx';
 import ExportModal from '../modals/ExportModal.jsx';
 import ContextMenu from '../../common/ContextMenu.jsx';
-import { htmlToClipboardText } from '../../../utils/textUtils.js';
+import { buildArticleFullText } from '../../../utils/articleClipboard.js';
 import toastr from 'toastr';
 
 const ReadControls = ({ controlsPinnedRef, showControls, hideControls }) => {
@@ -222,58 +222,10 @@ const ReadControls = ({ controlsPinnedRef, showControls, hideControls }) => {
         }
     }
 
-    const buildArticleInfoText = () => {
-        const parts = [];
-        const owner = getOwnerById(article.ownerId);
-        const category = getCategoryById(article.categoryId);
-
-        if (owner?.name) parts.push(owner.name);
-        if (category?.name) parts.push(category.name);
-
-        if (!article.isDateUncertain && article.date) {
-            parts.push(new Date(article.date).toLocaleDateString('tr'));
-            parts.push(`(${article.number})`);
-            const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-            parts.push(t(weekdays[new Date(article.date).getDay()]));
-
-            if (hijriDateEnabled && article.date2) {
-                parts.push(new Date(article.date2).toLocaleDateString('tr'));
-                parts.push(`(${article.number2})`);
-            }
-        }
-
-        const rawReadTime = article?.field1;
-        if (rawReadTime != null && String(rawReadTime).trim() !== '') {
-            const readTime = parseInt(String(rawReadTime), 10);
-            if (!isNaN(readTime) && readTime > 0) {
-                parts.push(`${readTime} ${readTime === 1 ? t('min read') : t('mins read')}`);
-            }
-        }
-
-        return parts.join(' | ');
-    };
-
     const handleCopyArticleAsText = async () => {
         try {
-            const sections = [];
-            if (article.title) sections.push(article.title);
-
-            const articleInfo = buildArticleInfoText();
-            if (articleInfo) sections.push(articleInfo);
-
-            const explanation = htmlToClipboardText(article.explanation);
-            if (explanation) sections.push(explanation);
-
-            const mainText = htmlToClipboardText(article.text);
-            if (mainText) sections.push(mainText);
-
-            const comment = htmlToClipboardText(article.comments?.[0]?.text);
-            if (comment) {
-                sections.push(t('comment'));
-                sections.push(comment);
-            }
-
-            await navigator.clipboard.writeText(sections.join('\n\n'));
+            const text = buildArticleFullText(article, { getOwnerById, getCategoryById, t, hijriDateEnabled });
+            await navigator.clipboard.writeText(text);
             toastr.success(t('copied to clipboard'));
         } catch (error) {
             console.error(error);
